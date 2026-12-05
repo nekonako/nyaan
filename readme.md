@@ -63,13 +63,16 @@ fn void api(http::ResponseWriter* w, http::Request* r)
 
 fn void main()
 {
-	http::get("/", fn void (http::ResponseWriter* w, http::Request* r){
-	        http::write_text(w, 200, "hello world\n");
+    http::get("/", fn void (http::ResponseWriter* w, http::Request* r) {
+        http::write_text(w, 200, "hello world\n");
     });
 
-	http::post("/api", &api);
+    http::post("/api", &api);
 
-	if (catch err = http::listen_and_serve("127.0.0.1:8080")) io::eprintfn("server error: %s", err);
+    fault err = @catch(http::listen_and_serve("127.0.0.1:8080"));
+    if (err) {
+        io::eprintfn("server error: %s", err);
+    }
 }
 ```
 
@@ -84,7 +87,7 @@ import std::thread;
 
 fn void main() {
     goroutine::@go(&long_io_process);
-    io::println("process A");
+    io::printfn("process A");
 }
 
 fn void long_io_process() {
@@ -97,4 +100,3 @@ fn void long_io_process() {
 
 ## Notes
 - only compatible with linux x86_64 architecure
-- 

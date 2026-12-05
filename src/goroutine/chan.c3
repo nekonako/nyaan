@@ -17,14 +17,14 @@ import nyaan::goroutine::hchan;
 
 struct Chan
 {
-	HChan h;
+    HChan h;
 }
 
 /** Returns the type-erased header (used by select). */
 fn HChan* Chan.hdr(&c) @inline
 {
-	c.h.elem_size = Type::size;
-	return &c.h;
+    c.h.elem_size = Type::size;
+    return &c.h;
 }
 
 /** Makes the channel buffered with room for cap values. Call before use. */
@@ -37,15 +37,15 @@ fn void Chan.destroy(&c) => c.h.free();
 /** Sends v, blocking until a receiver or buffer slot is available. Panics if closed. */
 fn void Chan.send(&c, Type v)
 {
-	c.hdr().send(&v, true);
+    c.hdr().send(&v, true);
 }
 
 /** Receives a value; returns the zero value once the channel is closed and drained. */
 fn Type Chan.recv(&c)
 {
-	Type v;
-	c.hdr().recv(&v, true);
-	return v;
+    Type v;
+    c.hdr().recv(&v, true);
+    return v;
 }
 
 /** Receives into *out. Returns false if the channel is closed and drained. */

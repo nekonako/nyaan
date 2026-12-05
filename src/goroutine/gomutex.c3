@@ -16,81 +16,81 @@ import nyaan::goroutine::hchan;
 
 struct MutexWaiter @private
 {
-	Goroutine* g;
-	MutexWaiter* next;
+    Goroutine* g;
+    MutexWaiter* next;
 }
 
 struct GoMutex
 {
-	Lock l;
-	bool locked;
-	MutexWaiter* head;
-	MutexWaiter* tail;
+    Lock l;
+    bool locked;
+    MutexWaiter* head;
+    MutexWaiter* tail;
 }
 
 /** Kept for compatibility; the zero value is already initialised. */
 fn void GoMutex.init(&m)
 {
-	*m = {};
+    *m = {};
 }
 
 fn bool GoMutex.try_lock(&m)
 {
-	m.l.lock();
-	defer m.l.unlock();
-	if (m.locked) return false;
-	m.locked = true;
-	return true;
+    m.l.lock();
+    defer m.l.unlock();
+    if (m.locked) return false;
+    m.locked = true;
+    return true;
 }
 
 fn void GoMutex.lock(&m)
 {
-	m.l.lock();
-	if (!m.locked)
-	{
-		m.locked = true;
-		m.l.unlock();
-		return;
-	}
-	MutexWaiter w = { .g = scheduler::self() };
-	if (m.tail)
-	{
-		m.tail.next = &w;
-	}
-	else
-	{
-		m.head = &w;
-	}
-	m.tail = &w;
-	// Ownership is handed to us by unlock(); nothing to do after waking.
-	scheduler::park(&hchan::unlock_commit, &m.l);
+    m.l.lock();
+    if (!m.locked)
+    {
+        m.locked = true;
+        m.l.unlock();
+        return;
+    }
+    MutexWaiter w = { .g = scheduler::self() };
+    if (m.tail)
+    {
+        m.tail.next = &w;
+    }
+    else
+    {
+        m.head = &w;
+    }
+    m.tail = &w;
+    // Ownership is handed to us by unlock(); nothing to do after waking.
+    scheduler::park(&hchan::unlock_commit, &m.l);
 }
 
 fn void GoMutex.unlock(&m)
 {
-	m.l.lock();
-	if (!m.locked)
-	{
-		m.l.unlock();
-		abort("unlock of unlocked GoMutex");
-	}
-	MutexWaiter* w = m.head;
-	if (!w)
-	{
-		m.locked = false;
-		m.l.unlock();
-		return;
-	}
-	m.head = w.next;
-	if (!m.head) m.tail = null;
-	Goroutine* g = w.g;
-	m.l.unlock();
-	scheduler::ready(g);
+    m.l.lock();
+    if (!m.locked)
+    {
+        m.l.unlock();
+        abort("unlock of unlocked GoMutex");
+    }
+    MutexWaiter* w = m.head;
+    if (!w)
+    {
+        m.locked = false;
+        m.l.unlock();
+        return;
+    }
+    m.head = w.next;
+    if (!m.head) m.tail = null;
+    Goroutine* g = w.g;
+    m.l.unlock();
+    scheduler::ready(g);
 }
 
 macro void GoMutex.@in_lock(&m; @body)
 {
-	m.lock();
-	defer m.unlock();
-	@body();
+    m.lock();
+    defer m.unlock();
+    @body();
 }

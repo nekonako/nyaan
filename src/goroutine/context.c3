@@ -21,7 +21,7 @@ module nyaan::goroutine::context @feat(LINUX, X86_64);
  */
 struct Context
 {
-	void* sp;
+    void* sp;
 }
 
 /**
@@ -44,24 +44,24 @@ struct Context
  */
 fn void ctx_switch(Context* save, Context* load) @naked @nostrip @noinline
 {
-	asm
-	{
-		pushq $rbp;
-		pushq $rbx;
-		pushq $r12;
-		pushq $r13;
-		pushq $r14;
-		pushq $r15;
-		movq[$rdi], $rsp;
-		movq $rsp, [$rsi];
-		popq $r15;
-		popq $r14;
-		popq $r13;
-		popq $r12;
-		popq $rbx;
-		popq $rbp;
-		ret;
-	}
+    asm
+    {
+        pushq $rbp;
+        pushq $rbx;
+        pushq $r12;
+        pushq $r13;
+        pushq $r14;
+        pushq $r15;
+        movq[$rdi], $rsp;
+        movq $rsp, [$rsi];
+        popq $r15;
+        popq $r14;
+        popq $r13;
+        popq $r12;
+        popq $rbx;
+        popq $rbp;
+        ret;
+    }
 }
 
 /**
@@ -88,15 +88,15 @@ fn void ctx_switch(Context* save, Context* load) @naked @nostrip @noinline
  */
 fn void ctx_init(Context* c, void* stack_top, void* entry)
 {
-	ulong* sp = (ulong*)((uptr)stack_top & ~0xFul);
-	*--sp = 0;
-	*--sp = (ulong)entry;
-	sp -= 6;
-	sp[0] = 0;
-	sp[1] = 0;
-	sp[2] = 0;
-	sp[3] = 0;
-	sp[4] = 0;
-	sp[5] = 0;
-	c.sp = sp;
+    ulong* sp = (ulong*)((uptr)stack_top & ~0xFul);
+    *--sp = 0;
+    *--sp = (ulong)entry;
+    sp -= 6;
+    sp[0] = 0;
+    sp[1] = 0;
+    sp[2] = 0;
+    sp[3] = 0;
+    sp[4] = 0;
+    sp[5] = 0;
+    c.sp = sp;
 }

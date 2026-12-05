@@ -10,6 +10,7 @@ module nyaan::goroutine @feat(LINUX, X86_64);
 
 import nyaan::goroutine::context;
 import nyaan::goroutine::lock;
+import nyaan::goroutine::tsan;
 import std::os::posix;
 import std::core::mem;
 import std::core::mem::allocators;
@@ -26,9 +27,10 @@ const usz ARENA_PAGE = 32 * 1024;
 const CInt MAP_NORESERVE = 0x4000;
 const CInt MAP_STACK = 0x20000;
 
-enum GoState : char
+enum GoState :
+char
 {
-	RUNNABLE, RUNNING, WAITING, DEAD
+    RUNNABLE, RUNNING, WAITING, DEAD
 }
 
 /** Function signature for goroutine entry point. */
@@ -49,18 +51,20 @@ alias GoFn = fn void(void*);
  */
 struct Goroutine
 {
-	Context ctx;
-	GoFn func;
-	void* arg;
-	void* stack_base;
-	usz stack_len;
-	int state;
-	Goroutine* next;
-	long id;
-	bool is_thread;
-	Allocator temp_current;
-	TempAllocator* temp_top;
-	DynamicArenaAllocator arena;
+    Context ctx;
+    GoFn func;
+    void* arg;
+    void* stack_base;
+    usz stack_len;
+    int state;
+    Goroutine* next;
+    long id;
+    bool is_thread;
+    Allocator temp_current;
+    TempAllocator* temp_top;
+    DynamicArenaAllocator arena;
+
+    void* tsan_fiber;
 }
 
 Lock free_lock @private;
@@ -81,75 +85,78 @@ macro bool Goroutine.cas_state(&g, GoState from, GoState to) => lock::@cas(g.sta
  */
 fn Goroutine* g_new(GoFn f, void* arg, void* entry)
 {
-	Goroutine* g = null;
-	free_lock.lock();
-	if (free_list)
-	{
-		g = free_list;
-		free_list = g.next;
-		free_count--;
-	}
-	free_lock.unlock();
+    Goroutine* g = null;
+    free_lock.lock();
+    if (free_list)
+    {
+        g = free_list;
+        free_list = g.next;
+        free_count--;
+    }
+    free_lock.unlock();
 
-	if (!g)
-	{
-		g = mem::new(Goroutine);
-		usz len = stack_size + GUARD;
-		void* base = posix::mmap(null, len, posix::PROT_READ | posix::PROT_WRITE,
-			posix::MAP_PRIVATE | posix::MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
-		if (base == posix::MAP_FAILED) abort("goroutine: out of memory allocating stack");
-		posix::mprotect(base, GUARD, posix::PROT_NONE);
-		g.stack_base = base;
-		g.stack_len = len;
-	}
-	g.func = f;
-	g.arg = arg;
-	g.next = null;
-	g.is_thread = false;
-	g.temp_current = null;
-	g.temp_top = null;
-	g.id = lock::@fadd(next_id, 1) + 1;
-	g.arena.init(mem, ARENA_PAGE);
-	g.set_state(RUNNABLE);
-	context::ctx_init(&g.ctx, g.stack_base + g.stack_len, entry);
-	return g;
+    if (!g)
+    {
+        g = mem::new(Goroutine);
+        usz len = stack_size + GUARD;
+        void* base = posix::mmap(null, len, posix::PROT_READ | posix::PROT_WRITE,
+            posix::MAP_PRIVATE | posix::MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+        if (base == posix::MAP_FAILED) abort("goroutine: out of memory allocating stack");
+        posix::mprotect(base, GUARD, posix::PROT_NONE);
+        g.stack_base = base;
+        g.stack_len = len;
+    }
+    g.func = f;
+    g.arg = arg;
+    g.next = null;
+    g.is_thread = false;
+    g.temp_current = null;
+    g.temp_top = null;
+    g.id = lock::@fadd(next_id, 1) + 1;
+    g.arena.init(mem, ARENA_PAGE);
+    $if (env::THREAD_SANITIZER):
+        g.tsan_fiber = tsan::__tsan_create_fiber(0);
+    $endif
+    g.set_state(RUNNABLE);
+    context::ctx_init(&g.ctx, g.stack_base + g.stack_len, entry);
+    return g;
 }
 
 /** g_release frees per-run resources and caches the goroutine for reuse. */
 fn void g_release(Goroutine* g)
 {
-	g.arena.free();
-	if (g.temp_top)
-	{
-		g.temp_top.free();
-		g.temp_top = null;
-	}
-	g.temp_current = null;
-	g.func = null;
-	g.arg = null;
+    g.arena.free();
+    if (g.temp_top)
+    {
+        g.temp_top.free();
+        g.temp_top = null;
+    }
+    g.temp_current = null;
+    g.func = null;
+    g.arg = null;
 
-	free_lock.lock();
-	if (free_count < MAX_CACHED)
-	{
-		g.next = free_list;
-		free_list = g;
-		free_count++;
-		free_lock.unlock();
-		return;
-	}
-	free_lock.unlock();
-	posix::munmap(g.stack_base, g.stack_len);
-	mem::free(g);
+    free_lock.lock();
+    if (free_count < MAX_CACHED)
+    {
+        g.next = free_list;
+        free_list = g;
+        free_count++;
+        free_lock.unlock();
+        return;
+    }
+    free_lock.unlock();
+    posix::munmap(g.stack_base, g.stack_len);
+    mem::free(g);
 }
 
 /** Allocates the pseudo-goroutine used to park a plain OS thread. */
 fn Goroutine* g_new_thread()
 {
-	Goroutine* g = mem::new(Goroutine);
-	g.is_thread = true;
-	g.id = lock::@fadd(next_id, 1) + 1;
-	g.set_state(RUNNING);
-	return g;
+    Goroutine* g = mem::new(Goroutine);
+    g.is_thread = true;
+    g.id = lock::@fadd(next_id, 1) + 1;
+    g.set_state(RUNNING);
+    return g;
 }
 
 /**
@@ -158,10 +165,10 @@ fn Goroutine* g_new_thread()
  */
 macro void @go(f, arg = null)
 {
-	$assert $Typeof(f)::kind == TypeKind.FUNC || $Typeof(f)::kind == TypeKind.POINTER: "Expected a function pointer";
-	// Calling a fn void() through fn void(void*) is fine on SysV x86_64:
-	// the extra argument register is simply ignored.
-	scheduler::spawn((GoFn)f, (void*)arg);
+    $assert $Typeof(f)::kind == TypeKind.FUNC || $Typeof(f)::kind == TypeKind.POINTER: "Expected a function pointer";
+    // Calling a fn void() through fn void(void*) is fine on SysV x86_64:
+    // the extra argument register is simply ignored.
+    scheduler::spawn((GoFn)f, (void*)arg);
 }
 
 /** Pauses the current goroutine (or thread) for at least d. */
@@ -192,7 +199,7 @@ fn int max_procs() => scheduler::procs();
  */
 fn Allocator current_allocator()
 {
-	Goroutine* g = scheduler::current();
-	if (!g) return mem;
-	return &g.arena;
+    Goroutine* g = scheduler::current();
+    if (!g) return mem;
+    return &g.arena;
 }
