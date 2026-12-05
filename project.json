@@ -1,0 +1,19 @@
+{
+  "sources": ["src/**"],
+  "targets": {
+    "nyaan": {
+      "type": "source-lib",
+      "sources": ["src/**"]
+    },
+     "test": { 
+       "type": "executable",
+       "sources": [ "./test/test.c3"],
+       "depends-on": ["nyaan"]
+     },
+     "http-server-example": {
+       "type": "executable",
+       "sources": ["./example/http_server.c3"],
+       "depends-on": ["nyaan"]
+     }
+  }
+}
