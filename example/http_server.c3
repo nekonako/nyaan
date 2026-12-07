@@ -1,6 +1,10 @@
 import nyaan::net::http;
 import std::io;
 import std::encoding::json;
+import nyaan::sql::db;
+import nyaan::sql::pg;
+import nyaan::goroutine;
+import std::time;
 
 struct RequestPayload
 {
@@ -34,9 +38,19 @@ fn void api(http::ResponseWriter* w, http::Request* r)
 
 fn void main()
 {
+
+    db::Db* pool = db::open("127.0.0.1:5432", "postgres", "postgres", "postgres")!!;
+    pg::PgConn* c = pool.get()!!;
+    pg::PgRows* r = c.query("SELECT * from test")!!;
+    while (r.next())
+    {
+        io::eprintfn("fkdf");
+        io::printfn("id=%s", r.col(0));
+    }
+
     http::get("/", &home);
     http::post("/api", &api);
-    fault err = @catch(http::listen_and_serve("127.0.0.:8080"));
+    fault err = @catch(http::listen_and_serve("127.0.0.1:8080"));
     if (fault){
         io::eprintfn("server error: %s", err);
     }
